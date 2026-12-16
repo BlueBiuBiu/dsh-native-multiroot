@@ -5,6 +5,8 @@
 > ⚠️ Beta，仅支持 **Windows + DSH Desktop 0.3.0-rc.2**。
 > 它包含一个对 DSH 本地 `app.asar` 的补丁，不是纯插件；安装前请读完本页。
 
+> 📦 直接下载：[`dist/dsh-native-multiroot-1.0.0-beta.1.zip`](dist/dsh-native-multiroot-1.0.0-beta.1.zip)（校验文件在同目录）
+
 ## 它做什么
 
 - 点官方「添加工作区」→ 弹窗里一次选多个文件夹（第一个是主根，其余写入 `roots`；**只是引用，不复制、不建 junction**）。
