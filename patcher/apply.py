@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Portable installer for the DSH native multi-root workspace beta.
+
+Runs on the user's own machine: nothing here redistributes DeepSeek's app.asar.
+The patch is generated locally from the user's installed DSH 0.3.0-rc.2 app.asar.
+
+Usage:
+  python apply.py status
+  python apply.py install
+  python apply.py uninstall
+
+Options:
+  --asar PATH       explicit app.asar path (default: %LOCALAPPDATA%\\Programs\\DeepSeek Harness\\resources\\app.asar)
+  --profile PATH    explicit DSH profile directory (default: ~/.dsh/profiles/desktop, or $DSH_HOME)
+  --force           skip the "DSH is running" check and allow installer use against custom paths
+  --skip-plugin     only patch app.asar; do not install the client plugin into the profile
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RELEASE = HERE.parent
+PLUGIN_DIR = RELEASE / "plugin"
+MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
+ORIGINAL_HASH = MANIFEST["originalAsarSha256"].upper()
+PATCHED_HASH = MANIFEST["patchedAsarSha256"].upper()
+BUNDLE = MANIFEST["pluginBundle"]
+BACKUP_NAME = MANIFEST["backupName"]
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest().upper()
+
+
+def die(message: str, code: int = 1):
+    print("ERROR: " + message, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def default_asar() -> Path | None:
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return None
+    return Path(local) / "Programs" / "DeepSeek Harness" / "resources" / "app.asar"
+
+
+def default_profile() -> Path:
+    home = os.environ.get("DSH_HOME")
+    base = Path(home) if home else Path.home() / ".dsh"
+    return base / "profiles" / "desktop"
+
+
+def resolve_paths(args):
+    asar = Path(args.asar).expanduser().resolve() if args.asar else default_asar()
+    if asar is None or not asar.is_file():
+        die("app.asar not found. Pass --asar \"<...>\\resources\\app.asar\".")
+    profile = Path(args.profile).expanduser().resolve() if args.profile else default_profile()
+    return asar, profile
+
+
+def dsh_running() -> bool:
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq DeepSeek Harness.exe", "/NH"],
+            capture_output=True, text=True, errors="ignore", timeout=15,
+        ).stdout
+        return "DeepSeek Harness.exe" in out
+    except Exception:
+        return False
+
+
+def ensure_dsh_closed(args):
+    if args.force:
+        return
+    if dsh_running():
+        die("DSH is running. Quit DeepSeek Harness completely first, then run the installer again.\n"
+            "       (Use --force only for tests against a copy of app.asar.)")
+
+
+def load_patch_module(name: str):
+    path = HERE / (name + ".py")
+    spec = importlib.util.spec_from_file_location("mw_" + name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def apply_patch_chain(original: Path, target: Path):
+    """Run patch_v1..patch_v5 in a temp directory and atomically replace target."""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    with tempfile.TemporaryDirectory(prefix="dsh-multiroot-patch-") as tdname:
+        td = Path(tdname)
+        work_orig = td / "app.asar.orig"
+        shutil.copy2(original, work_orig)
+
+        m1 = load_patch_module("patch_v1")
+        m1.ORIG = str(work_orig)
+        out1 = td / "p1.asar"
+        old_argv = sys.argv
+        sys.argv = ["patch_v1", str(out1)]
+        try:
+            m1.main()
+        finally:
+            sys.argv = old_argv
+
+        prev = out1
+        for index in (2, 3, 4, 5):
+            module = load_patch_module("patch_v" + str(index))
+            out = td / ("p%d.asar" % index)
+            module.IN = str(prev)
+            module.OUT = str(out)
+            module.main()
+            prev = out
+
+        got = sha256(prev)
+        if got != PATCHED_HASH:
+            die("patched asar hash mismatch: %s (expected %s). Nothing was installed." % (got, PATCHED_HASH))
+
+        staging = target.with_name(target.name + ".multiroot-new")
+        shutil.copy2(prev, staging)
+        os.replace(staging, target)
+
+
+def read_pnpm_store_dir(profile: Path) -> str | None:
+    modules = profile / "node_modules" / ".modules.yaml"
+    if not modules.is_file():
+        return None
+    try:
+        text = modules.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    m = re.search(r'"storeDir"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+    if not m:
+        return None
+    try:
+        return json.loads('"' + m.group(1) + '"')
+    except Exception:
+        return None
+
+
+def install_plugin(profile: Path, asar: Path, exe_arg: str | None = None):
+    pkg = profile / "package.json"
+    if not pkg.is_file():
+        die("DSH profile not found at %s (expected package.json). Is DSH desktop installed and started once?" % profile)
+    try:
+        manifest = json.loads(pkg.read_text(encoding="utf-8"))
+    except Exception as e:
+        die("cannot read profile package.json: %s" % e)
+
+    if exe_arg:
+        exe = Path(exe_arg).expanduser().resolve()
+    else:
+        exe = asar.parent.parent / "DeepSeek Harness.exe"
+        if not exe.is_file():
+            fallback = default_asar()
+            if fallback is not None:
+                exe = fallback.parent.parent / "DeepSeek Harness.exe"
+    if not exe.is_file():
+        die("DeepSeek Harness.exe not found at %s" % exe)
+    bin_arg = str(asar) + "\\dsh\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js"
+
+    env = os.environ.copy()
+    env["ELECTRON_RUN_AS_NODE"] = "1"
+    env["DSH_HOME"] = str(profile.parent.parent)
+    for key in ("DSH_PROFILE", "DSH_PROFILE_DIR", "DSH_INSTALL_DIR", "DSH_NODE_EXECUTABLE"):
+        env.pop(key, None)
+
+    cmd = [str(exe), bin_arg, "plugin", "--profile", profile.name, "add", str(PLUGIN_DIR)]
+    store = read_pnpm_store_dir(profile)
+    if store:
+        cmd += ["--store-dir", store]
+
+    print("Installing plugin into %s ..." % profile)
+    try:
+        result = subprocess.run(
+            cmd, env=env, capture_output=True, text=True, errors="replace", timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        die("plugin install timed out")
+    if result.returncode != 0:
+        tail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()[-3000:]
+        die("DSH plugin install failed (exit %s):\n%s" % (result.returncode, tail))
+
+    manifest = json.loads(pkg.read_text(encoding="utf-8"))
+    profile_section = ((manifest.setdefault("dsh", {})).setdefault("profile", {}))
+    bundles = profile_section.setdefault("bundles", [])
+    if BUNDLE not in bundles:
+        # `dsh plugin add` is a no-op when the dependency is already installed
+        # (for example after a reinstall following uninstall). Register the
+        # bundle explicitly so re-enabling works.
+        bundles.append(BUNDLE)
+        pkg.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("Registered %s in profile bundles." % BUNDLE)
+    print("Plugin installed (%s)." % BUNDLE)
+
+
+def uninstall_plugin(profile: Path):
+    pkg = profile / "package.json"
+    if not pkg.is_file():
+        print("Profile not found, skipping plugin removal: %s" % pkg)
+        return
+    try:
+        manifest = json.loads(pkg.read_text(encoding="utf-8"))
+    except Exception as e:
+        die("cannot read profile package.json: %s" % e)
+    profile_section = (manifest.get("dsh") or {}).get("profile") or {}
+    bundles = profile_section.get("bundles") or []
+    before = list(bundles)
+    profile_section["bundles"] = [b for b in bundles if b != BUNDLE]
+    if profile_section["bundles"] != before:
+        pkg.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print("Removed %s from profile bundles." % BUNDLE)
+    else:
+        print("Plugin bundle was not enabled in this profile.")
+
+
+def print_status(asar: Path, profile: Path):
+    if not asar.is_file():
+        die("app.asar not found: %s" % asar)
+    current = sha256(asar)
+    if current == PATCHED_HASH:
+        state = "PATCHED v5"
+    elif current == ORIGINAL_HASH:
+        state = "ORIGINAL (0.3.0-rc.2)"
+    else:
+        state = "UNKNOWN / different DSH version"
+    backup = asar.with_name(BACKUP_NAME)
+    print("app.asar : %s" % asar)
+    print("  sha256 : %s" % current)
+    print("  state  : %s" % state)
+    print("  backup : %s" % (("%s (%s)" % (backup, "ok" if backup.is_file() and sha256(backup) == ORIGINAL_HASH else "unexpected"))
+                              if backup.is_file() else "not found"))
+    pkg = profile / "package.json"
+    if pkg.is_file():
+        manifest = json.loads(pkg.read_text(encoding="utf-8"))
+        bundles = (((manifest.get("dsh") or {}).get("profile") or {}).get("bundles") or [])
+        print("profile  : %s" % profile)
+        print("  plugin : %s" % ("enabled" if BUNDLE in bundles else "not enabled"))
+    else:
+        print("profile  : %s (package.json missing)" % profile)
+    print("DSH running: %s" % ("yes" if dsh_running() else "no"))
+
+
+def do_install(args):
+    asar, profile = resolve_paths(args)
+    current = sha256(asar)
+    if current == PATCHED_HASH:
+        print("app.asar is already patched (v5).")
+    elif current == ORIGINAL_HASH:
+        ensure_dsh_closed(args)
+        backup = asar.with_name(BACKUP_NAME)
+        if backup.is_file():
+            if sha256(backup) != ORIGINAL_HASH:
+                die("existing backup %s has an unexpected hash; refusing to overwrite" % backup)
+        else:
+            shutil.copy2(asar, backup)
+            print("Backup saved: %s" % backup)
+        print("Applying native multi-root patch (v1 .. v5) to your local app.asar ...")
+        apply_patch_chain(asar, asar)
+        print("app.asar patched.")
+    else:
+        die("This DSH app.asar is not the supported 0.3.0-rc.2 original.\n"
+            "       sha256=%s\n"
+            "       supported original=%s\n"
+            "       No files were changed. This beta only supports DSH 0.3.0-rc.2." % (current, ORIGINAL_HASH))
+
+    if not args.skip_plugin:
+        install_plugin(profile, asar, args.exe)
+
+    print("")
+    print("Done. Restart DeepSeek Harness to load the multi-root workspace support.")
+
+
+def do_uninstall(args):
+    asar, profile = resolve_paths(args)
+    current = sha256(asar)
+    if current == PATCHED_HASH:
+        backup = asar.with_name(BACKUP_NAME)
+        if not backup.is_file() or sha256(backup) != ORIGINAL_HASH:
+            die("original backup is missing or has an unexpected hash; cannot restore app.asar. "
+                "Reinstall DSH or pass --backup <path>.")
+        ensure_dsh_closed(args)
+        shutil.copy2(backup, asar)
+        print("Restored original app.asar.")
+    elif current == ORIGINAL_HASH:
+        print("app.asar is already original.")
+    else:
+        print("app.asar has an unknown hash (likely a different DSH version); leaving it untouched.")
+
+    uninstall_plugin(profile)
+    print("Restart DeepSeek Harness. The plugin copy in node_modules may remain; it is no longer enabled.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Install/uninstall the DSH native multi-root workspace beta")
+    parser.add_argument("action", choices=["status", "install", "uninstall"])
+    parser.add_argument("--asar")
+    parser.add_argument("--exe")
+    parser.add_argument("--profile")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--skip-plugin", action="store_true")
+    args = parser.parse_args()
+    asar, profile = resolve_paths(args)
+    if args.action == "status":
+        print_status(asar, profile)
+    elif args.action == "install":
+        do_install(args)
+    else:
+        do_uninstall(args)
+
+
+if __name__ == "__main__":
+    main()

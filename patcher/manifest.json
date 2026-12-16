@@ -1,0 +1,10 @@
+{
+  "name": "dsh-native-multiroot-patcher",
+  "version": "1.0.0-beta.1",
+  "targetDshVersion": "0.3.0-rc.2",
+  "originalAsarSha256": "538CC0E286AB6B41E3E7F0C9E24452A536F066E81D82A06BA5378800060CE32C",
+  "patchedAsarSha256": "3020E6C5843F3DC05097E0C833F0E48C5C8031FCCF5BAA34D64FC7DA7F53EB77",
+  "pluginPackage": "@local/dsh-multi-workspace",
+  "pluginBundle": "@local/dsh-multi-workspace",
+  "backupName": "app.asar.multiroot-orig"
+}

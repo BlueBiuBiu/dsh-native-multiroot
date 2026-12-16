@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "多文件夹工作区",
+    "description": "通过可视化弹窗，把多个文件夹（例如前端和后端）放到同一个 DSH 工作区中。",
+    "detail": "docs/DETAIL.md"
+  }
+}

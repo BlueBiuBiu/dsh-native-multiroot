@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-multi-workspace
+      name: '@local/dsh-multi-workspace'
