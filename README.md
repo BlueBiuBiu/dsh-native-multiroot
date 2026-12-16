@@ -1,11 +1,11 @@
-# DSH Native Multi-root Workspace — 1.0.0-beta.1
+# DSH Native Multi-root Workspace — 1.0.0-beta.2
 
 给 DeepSeek Harness（DSH）Desktop 增加**原生多根工作区**：一个工作区可以引用多个文件夹，模型、搜索、文件树都能一起访问，建好后还能增删文件夹。
 
 > ⚠️ Beta，仅支持 **Windows + DSH Desktop 0.3.0-rc.2**。
 > 它包含一个对 DSH 本地 `app.asar` 的补丁，不是纯插件；安装前请读完本页。
 
-> 📦 直接下载：[`dist/dsh-native-multiroot-1.0.0-beta.1.zip`](dist/dsh-native-multiroot-1.0.0-beta.1.zip)（校验文件在同目录）
+> 📦 直接下载：[`dist/dsh-native-multiroot-1.0.0-beta.2.zip`](dist/dsh-native-multiroot-1.0.0-beta.2.zip)（校验文件在同目录）
 
 ## 它做什么
 
@@ -26,7 +26,7 @@
 ## 安装
 
 1. 完全退出 DeepSeek Harness（托盘里也退出）。
-2. 解压本目录到任意位置（不要删掉，插件从该目录加载）。
+2. 解压本目录到任意位置；安装器会把插件复制到 `<DSH_HOME>\plugins\dsh-native-multiroot` 后再注册，装完解压目录可以删掉。
 3. 在本目录打开 PowerShell / cmd，运行：
 
    ```powershell
@@ -41,7 +41,7 @@
 - 校验 `resources\app.asar` 的原版哈希（`538CC0E2…`）；不匹配则拒绝并**不改任何文件**
 - 在 `resources\app.asar.multiroot-orig` 保存原版备份
 - 在本地临时目录运行 v1→v5 补丁并校验结果哈希（`3020E6C5…`），再替换 `app.asar`
-- 调用 DSH 自带 CLI 把 `plugin/` 安装进 `desktop` profile：dependency + bundle（优先用 profile 原来的 pnpm store）
+- 把 `plugin/` 复制到 `<DSH_HOME>\plugins\dsh-native-multiroot`（稳定目录），再用 DSH 自带 CLI 装进 `desktop` profile：dependency + bundle（优先用 profile 原来的 pnpm store）
 
 如果安装中断或想恢复，重新运行即可（已打补丁会跳过打补丁，只补装插件）。
 
@@ -79,7 +79,7 @@
 ## 目录结构
 
 ```
-dsh-native-multiroot-1.0.0-beta.1/
+dsh-native-multiroot-1.0.0-beta.2/
   install.ps1 / install.cmd        入口
   plugin/                          插件（Host + Client）
   patcher/

@@ -1,14 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.2 — 2026-12-16
+
+### Changed
+
+- Multi-root search now runs one ripgrep per root concurrently (`Promise.all`) instead of sequentially, so latency no longer multiplies with the root count. Measured on the test host: v5 46s(timeout) / 36s / 24s vs v6 13s / 9.5s / 26.5s.
 
 ### Fixed
 
-- Choose-folder now uses the Desktop preload fast path (`globalThis.__DSH_DIRECTORY_PICKER__.pick()`) when available, like the official directory flow. Previously the dialog always went through `uiWorkspace.pickDirectory()` (Remote -> Host -> Win32 dialog worker), which could take ~20 seconds to open on Desktop. The web fallback still uses the Remote picker.
+- Removing a root that contains the session's current working directory now moves the working directory back to the workspace's primary root before removing the root.
+- The installer now copies the plugin to `<DSH_HOME>/plugins/dsh-native-multiroot` and registers that stable path, so deleting or moving the unpacked release folder no longer breaks the installed plugin.
+
+### Upgrading from 1.0.0-beta.1
+
+- Run the installer again. It recognises the older patched `app.asar` hash, rebuilds the current patch from `app.asar.multiroot-orig`, and re-registers the plugin from its stable directory. Keep `app.asar.multiroot-orig` in `resources`.
 
 ## 1.0.0-beta.1 — 2026-12-16
 
 First public beta for **DSH Desktop 0.3.0-rc.2 on Windows**.
+
+### Fixed (also included in the re-tagged beta.1 zip)
+
+- Choose-folder now uses the Desktop preload fast path (`globalThis.__DSH_DIRECTORY_PICKER__.pick()`) when available, like the official directory flow. Previously the dialog always went through `uiWorkspace.pickDirectory()` (Remote -> Host -> Win32 dialog worker), which could take ~20 seconds to open on Desktop. The web fallback still uses the Remote picker.
 
 ### Added
 

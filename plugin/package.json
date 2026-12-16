@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-multi-workspace",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "type": "module",
   "description": "Native multi-root workspaces for DeepSeek Harness: one workspace with several root folders plus a create/manage dialog. Requires the matching DSH 0.3.0-rc.2 app.asar patch (Windows beta).",
   "keywords": [

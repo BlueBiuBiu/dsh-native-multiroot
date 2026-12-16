@@ -247,11 +247,19 @@ def main():
                     break
                 time.sleep(0.1)
             check("smoke-extra-root" in entries, "temporary root shows up as an alias")
+            res = client.rpc("commands/execute", {"agentId": sid, "line": "/multiws-cd smoke-extra-root", "submittedAttachments": []})
+            check((res.get("value") or {}).get("result", {}).get("kind") == "success",
+                  "switched cwd to temporary extra root")
         finally:
             line = "/multiws-remove-root " + urllib.parse.quote(json.dumps({"workspaceId": ws_id, "root": str(tmp_root)}))
             res = client.rpc("commands/execute", {"agentId": sid, "line": line, "submittedAttachments": []})
             value = (res.get("value") or {}).get("result") or {}
             check(value.get("kind") == "success", "temporary root removed")
+            check("working directory switched to" in (value.get("text") or ""),
+                  "removing the current cwd root moves cwd back to the primary root")
+            res = client.rpc("commands/execute", {"agentId": sid, "line": "/multiws-cd " + primary, "submittedAttachments": []})
+            check((res.get("value") or {}).get("result", {}).get("kind") == "success",
+                  "cwd is the primary root again after the removal")
             shutil.rmtree(tmp_root, ignore_errors=True)
 
         print("switch cwd to extra root and back")

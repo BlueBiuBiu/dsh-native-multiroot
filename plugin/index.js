@@ -85,8 +85,26 @@ export function apply(ctx) {
         if (typeof registry.removeRoot !== 'function') {
           return { kind: 'error', text: 'this DSH build has no workspaceRegistry.removeRoot' };
         }
+        // If the session's current working directory is inside the root being
+        // removed, move back to the workspace's primary root first so the
+        // session never keeps a cwd that no longer belongs to the workspace.
+        const session = invocation.agent?.session;
+        let movedBackTo;
+        if (session !== undefined) {
+          const norm = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+          const current = norm(ctx.workingDirectory.get(session));
+          const removed = norm(root);
+          if (current === removed || current.startsWith(removed + '/')) {
+            const owner = registry.list().find((w) => w.id === workspaceId);
+            if (owner === undefined) return { kind: 'error', text: `workspace not found: ${workspaceId}` };
+            movedBackTo = await ctx.workingDirectory.set(invocation.agent, owner.path);
+          }
+        }
         await registry.removeRoot(workspaceId, root);
-        return { kind: 'success', text: 'root removed' };
+        return {
+          kind: 'success',
+          text: movedBackTo === undefined ? 'root removed' : `root removed; working directory switched to ${movedBackTo}`,
+        };
       } catch (error) {
         return { kind: 'error', text: `multiws-remove-root failed: ${error?.message || String(error)}` };
       }

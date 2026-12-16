@@ -28,6 +28,14 @@ junction the official one if you use an asar copy).
 
 Result on 2026-12-16 with v5: **PASS: all smoke checks passed**.
 
+Result on 2026-12-16 with v6 (parallel search + remove-current-cwd guard):
+**PASS: all smoke checks passed** (the smoke now also switches cwd to a temporary
+extra root, removes it, and verifies the cwd moved back to the primary root and
+that `/multiws-cd primary` succeeds again).
+
+v6 parallel search measurements on this slow test host: 13.0s / 9.5s / 26.5s
+(3/3 succeeded) vs v5 46.3s (timeout) / 35.9s / 23.9s.
+
 ## Restart loop
 
 A 3-round cold start / authenticate / `commands/list` / kill loop was also run

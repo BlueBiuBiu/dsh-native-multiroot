@@ -35,6 +35,7 @@ PLUGIN_DIR = RELEASE / "plugin"
 MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
 ORIGINAL_HASH = MANIFEST["originalAsarSha256"].upper()
 PATCHED_HASH = MANIFEST["patchedAsarSha256"].upper()
+PREVIOUS_PATCHED_HASHES = {h.upper() for h in MANIFEST.get("previousPatchedAsarSha256", [])}
 BUNDLE = MANIFEST["pluginBundle"]
 BACKUP_NAME = MANIFEST["backupName"]
 
@@ -122,7 +123,7 @@ def apply_patch_chain(original: Path, target: Path):
             sys.argv = old_argv
 
         prev = out1
-        for index in (2, 3, 4, 5):
+        for index in (2, 3, 4, 5, 6):
             module = load_patch_module("patch_v" + str(index))
             out = td / ("p%d.asar" % index)
             module.IN = str(prev)
@@ -156,6 +157,21 @@ def read_pnpm_store_dir(profile: Path) -> str | None:
         return None
 
 
+def stable_plugin_dir(profile: Path) -> Path:
+    """Persistent copy owned by the installation, independent of the unzip dir."""
+    return profile.parent.parent / "plugins" / "dsh-native-multiroot"
+
+
+def copy_plugin_to_stable(profile: Path) -> Path:
+    dest = stable_plugin_dir(profile)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not PLUGIN_DIR.is_dir():
+        die("bundled plugin directory not found: %s" % PLUGIN_DIR)
+    shutil.copytree(PLUGIN_DIR, dest, dirs_exist_ok=True)
+    print("Copied plugin files to %s" % dest)
+    return dest
+
+
 def install_plugin(profile: Path, asar: Path, exe_arg: str | None = None):
     pkg = profile / "package.json"
     if not pkg.is_file():
@@ -183,7 +199,8 @@ def install_plugin(profile: Path, asar: Path, exe_arg: str | None = None):
     for key in ("DSH_PROFILE", "DSH_PROFILE_DIR", "DSH_INSTALL_DIR", "DSH_NODE_EXECUTABLE"):
         env.pop(key, None)
 
-    cmd = [str(exe), bin_arg, "plugin", "--profile", profile.name, "add", str(PLUGIN_DIR)]
+    plugin_dest = copy_plugin_to_stable(profile)
+    cmd = [str(exe), bin_arg, "plugin", "--profile", profile.name, "add", str(plugin_dest)]
     store = read_pnpm_store_dir(profile)
     if store:
         cmd += ["--store-dir", store]
@@ -237,7 +254,9 @@ def print_status(asar: Path, profile: Path):
         die("app.asar not found: %s" % asar)
     current = sha256(asar)
     if current == PATCHED_HASH:
-        state = "PATCHED v5"
+        state = "PATCHED v6"
+    elif current in PREVIOUS_PATCHED_HASHES:
+        state = "PATCHED (older beta; run install to upgrade to v6)"
     elif current == ORIGINAL_HASH:
         state = "ORIGINAL (0.3.0-rc.2)"
     else:
@@ -263,18 +282,26 @@ def do_install(args):
     asar, profile = resolve_paths(args)
     current = sha256(asar)
     if current == PATCHED_HASH:
-        print("app.asar is already patched (v5).")
-    elif current == ORIGINAL_HASH:
+        print("app.asar is already patched (v6).")
+    elif current == ORIGINAL_HASH or current in PREVIOUS_PATCHED_HASHES:
         ensure_dsh_closed(args)
         backup = asar.with_name(BACKUP_NAME)
-        if backup.is_file():
-            if sha256(backup) != ORIGINAL_HASH:
-                die("existing backup %s has an unexpected hash; refusing to overwrite" % backup)
+        if current == ORIGINAL_HASH:
+            if backup.is_file():
+                if sha256(backup) != ORIGINAL_HASH:
+                    die("existing backup %s has an unexpected hash; refusing to overwrite" % backup)
+            else:
+                shutil.copy2(asar, backup)
+                print("Backup saved: %s" % backup)
+            patch_source = asar
         else:
-            shutil.copy2(asar, backup)
-            print("Backup saved: %s" % backup)
-        print("Applying native multi-root patch (v1 .. v5) to your local app.asar ...")
-        apply_patch_chain(asar, asar)
+            print("app.asar is an older beta patch; rebuilding the current patch from the original backup ...")
+            if not backup.is_file() or sha256(backup) != ORIGINAL_HASH:
+                die("cannot upgrade the older patch: original backup %s is missing or unexpected. "
+                    "Restore DSH, then install again." % backup)
+            patch_source = backup
+        print("Applying native multi-root patch (v1 .. v6) to your local app.asar ...")
+        apply_patch_chain(patch_source, asar)
         print("app.asar patched.")
     else:
         die("This DSH app.asar is not the supported 0.3.0-rc.2 original.\n"
@@ -292,7 +319,7 @@ def do_install(args):
 def do_uninstall(args):
     asar, profile = resolve_paths(args)
     current = sha256(asar)
-    if current == PATCHED_HASH:
+    if current == PATCHED_HASH or current in PREVIOUS_PATCHED_HASHES:
         backup = asar.with_name(BACKUP_NAME)
         if not backup.is_file() or sha256(backup) != ORIGINAL_HASH:
             die("original backup is missing or has an unexpected hash; cannot restore app.asar. "
