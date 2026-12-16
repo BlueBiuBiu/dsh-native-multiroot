@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Choose-folder now uses the Desktop preload fast path (`globalThis.__DSH_DIRECTORY_PICKER__.pick()`) when available, like the official directory flow. Previously the dialog always went through `uiWorkspace.pickDirectory()` (Remote -> Host -> Win32 dialog worker), which could take ~20 seconds to open on Desktop. The web fallback still uses the Remote picker.
+
 ## 1.0.0-beta.1 — 2026-12-16
 
 First public beta for **DSH Desktop 0.3.0-rc.2 on Windows**.

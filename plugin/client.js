@@ -173,6 +173,16 @@ window.__ModuleLoader__.load({
       snapshotRef.current = workspaceSnapshot;
       const normPath = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
+      // Desktop preload exposes the fast Electron folder dialog. Only when it
+      // is absent (web profile) fall back to the Remote directory picker; the
+      // Remote path spawns a Host-side Win32 dialog worker and is much slower.
+      const pickFolder = async () => {
+        const desktopPicker = globalThis.__DSH_DIRECTORY_PICKER__;
+        return desktopPicker === undefined
+          ? await uiWorkspace.pickDirectory()
+          : await desktopPicker.pick();
+      };
+
       useEffect(() => {
         if (!open) {
           setFolders([]);
@@ -190,7 +200,7 @@ window.__ModuleLoader__.load({
         setError('');
         setPicking(true);
         try {
-          const picked = await uiWorkspace.pickDirectory();
+          const picked = await pickFolder();
           if (picked) {
             const name = picked.split(/[\\/]/).filter(Boolean).pop() || `folder${folders.length + 1}`;
             setFolders((list) => [...list, { name, path: picked }]);
@@ -230,7 +240,7 @@ window.__ModuleLoader__.load({
         setError('');
         setPicking(true);
         try {
-          const picked = await uiWorkspace.pickDirectory();
+          const picked = await pickFolder();
           if (picked) {
             setEditRoots((list) => list.some((r) => normPath(r.path) === normPath(picked)) ? list : [...list, { path: picked }]);
           }
