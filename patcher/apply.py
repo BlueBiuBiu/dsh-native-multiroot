@@ -172,6 +172,48 @@ def copy_plugin_to_stable(profile: Path) -> Path:
     return dest
 
 
+def replace_dir_link(link: Path, target: Path):
+    """Make `link` point at `target` without ever deleting the target's files."""
+    if link.exists() or link.is_symlink():
+        if link.is_symlink():
+            link.unlink()
+        elif hasattr(os.path, "isjunction") and os.path.isjunction(link):
+            subprocess.run(["cmd", "/c", "rmdir", str(link)], check=True, capture_output=True, text=True)
+        elif link.is_dir():
+            shutil.rmtree(link)
+        else:
+            link.unlink()
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(str(target), str(link), target_is_directory=True)
+    except OSError:
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True, text=True)
+
+
+def manual_install_plugin(profile: Path, plugin_dest: Path):
+    """Desktop profiles are owned by the Electron app; dsh plugin CLI refuses them.
+
+    Do what plugin_manager's install does for the runtime: add the bundle to
+    `dsh.profile.bundles`, point the dependency at the stable plugin copy, and
+    make the `@local/...` link resolvable from the profile's node_modules.
+    """
+    pkg = profile / "package.json"
+    manifest = json.loads(pkg.read_text(encoding="utf-8"))
+    deps = manifest.setdefault("dependencies", {})
+    deps[BUNDLE] = "link:" + str(plugin_dest).replace("\\", "/")
+    profile_section = (manifest.setdefault("dsh", {})).setdefault("profile", {})
+    bundles = profile_section.setdefault("bundles", [])
+    if BUNDLE not in bundles:
+        bundles.append(BUNDLE)
+    pkg.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    link = profile / "node_modules"
+    for part in BUNDLE.split("/"):
+        link = link / part
+    replace_dir_link(link, plugin_dest)
+    print("Desktop profile plugin registered directly (%s -> %s)." % (BUNDLE, plugin_dest))
+
+
 def install_plugin(profile: Path, asar: Path, exe_arg: str | None = None):
     pkg = profile / "package.json"
     if not pkg.is_file():
@@ -200,6 +242,12 @@ def install_plugin(profile: Path, asar: Path, exe_arg: str | None = None):
         env.pop(key, None)
 
     plugin_dest = copy_plugin_to_stable(profile)
+    if profile.name.lower() == "desktop":
+        print("Desktop profile is managed by the Electron app; installing plugin without dsh CLI ...")
+        manual_install_plugin(profile, plugin_dest)
+        print("Plugin installed (%s)." % BUNDLE)
+        return
+
     cmd = [str(exe), bin_arg, "plugin", "--profile", profile.name, "add", str(plugin_dest)]
     store = read_pnpm_store_dir(profile)
     if store:
