@@ -36,6 +36,10 @@ that `/multiws-cd primary` succeeds again).
 v6 parallel search measurements on this slow test host: 13.0s / 9.5s / 26.5s
 (3/3 succeeded) vs v5 46.3s (timeout) / 35.9s / 23.9s.
 
+Result on 2026-12-17 with rc.3 (v6 patch applied to rc.3 original, hash
+9EE57E92…): **PASS: all smoke checks passed**. The rc.3 patched build was
+built from DSH 0.3.0-rc.3 original app.asar `CE00D0E1…`.
+
 ## Restart loop
 
 A 3-round cold start / authenticate / `commands/list` / kill loop was also run

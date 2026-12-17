@@ -1,11 +1,11 @@
-# DSH Native Multi-root Workspace — 1.0.0-beta.2
+# DSH Native Multi-root Workspace — 1.0.0-beta.3
 
 给 DeepSeek Harness（DSH）Desktop 增加**原生多根工作区**：一个工作区可以引用多个文件夹，模型、搜索、文件树都能一起访问，建好后还能增删文件夹。
 
-> ⚠️ Beta，仅支持 **Windows + DSH Desktop 0.3.0-rc.2**。
+> ⚠️ Beta，支持 **Windows + DSH Desktop 0.3.0-rc.2 / 0.3.0-rc.3**。
 > 它包含一个对 DSH 本地 `app.asar` 的补丁，不是纯插件；安装前请读完本页。
 
-> 📦 直接下载：[`dist/dsh-native-multiroot-1.0.0-beta.2.zip`](dist/dsh-native-multiroot-1.0.0-beta.2.zip)（校验文件在同目录）
+> 📦 直接下载：[`dist/dsh-native-multiroot-1.0.0-beta.3.zip`](dist/dsh-native-multiroot-1.0.0-beta.3.zip)（校验文件在同目录）
 
 ## 它做什么
 
@@ -19,7 +19,7 @@
 ## 环境要求
 
 - Windows 10/11
-- DeepSeek Harness **Desktop 0.3.0-rc.2**（只支持这一版；其他版本安装器会拒绝）
+- DeepSeek Harness **Desktop 0.3.0-rc.2 或 0.3.0-rc.3**（只支持这两版；安装器按 `app.asar` 原版哈希自动选择，其他版本会拒绝）
 - DSH 自带 Python 3（安装脚本会自动找 `.dsh\dsh-runtimes\...\python.exe`；找不到时用 `DSH_PYTHON` 指定，或把 `python` 放进 PATH）
 - 安装/卸载期间 DSH 必须完全退出
 
@@ -79,7 +79,7 @@
 ## 目录结构
 
 ```
-dsh-native-multiroot-1.0.0-beta.2/
+dsh-native-multiroot-1.0.0-beta.3/
   install.ps1 / install.cmd        入口
   plugin/                          插件（Host + Client）
   patcher/

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-beta.3 — 2026-12-17
+
+### Added
+
+- DSH Desktop **0.3.0-rc.3** support. The seven DSH source files touched by the patch are byte-for-byte identical between rc.2 and rc.3; only the `app.asar` hash differs, so the same v1-v6 patch chain produces the rc.3 patched build (`9EE57E92…`).
+- The installer/patcher now uses a version table (`manifest.json` → `supported`). It reads the installed `app.asar` original hash, selects the matching DSH build, applies the patch, and checks that build's expected patched hash.
+- When installing over a newer DSH original, the `app.asar.multiroot-orig` backup is refreshed to that original; uninstall restores the backup only if it matches the patched build's version.
+- Plugin `engines.dsh` now accepts `0.3.0-rc.2 || 0.3.0-rc.3` (exact union; rc.4+ is still rejected as incompatible until added to the table).
+
 ## 1.0.0-beta.2 — 2026-12-16
 
 ### Changed

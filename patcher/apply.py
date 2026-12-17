@@ -33,9 +33,10 @@ HERE = Path(__file__).resolve().parent
 RELEASE = HERE.parent
 PLUGIN_DIR = RELEASE / "plugin"
 MANIFEST = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))
-ORIGINAL_HASH = MANIFEST["originalAsarSha256"].upper()
-PATCHED_HASH = MANIFEST["patchedAsarSha256"].upper()
-PREVIOUS_PATCHED_HASHES = {h.upper() for h in MANIFEST.get("previousPatchedAsarSha256", [])}
+SUPPORTED = MANIFEST["supported"]
+ENTRY_BY_ORIGINAL = {entry["originalAsarSha256"].upper(): entry for entry in SUPPORTED}
+ENTRY_BY_PATCHED = {entry["patchedAsarSha256"].upper(): entry for entry in SUPPORTED}
+LEGACY_PATCHED_HASHES = {h.upper() for h in MANIFEST.get("legacyPatchedAsarSha256", [])}
 BUNDLE = MANIFEST["pluginBundle"]
 BACKUP_NAME = MANIFEST["backupName"]
 
@@ -103,8 +104,8 @@ def load_patch_module(name: str):
     return module
 
 
-def apply_patch_chain(original: Path, target: Path):
-    """Run patch_v1..patch_v5 in a temp directory and atomically replace target."""
+def apply_patch_chain(original: Path, target: Path, expected_hash: str):
+    """Run patch_v1..patch_v6 in a temp directory and atomically replace target."""
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
     with tempfile.TemporaryDirectory(prefix="dsh-multiroot-patch-") as tdname:
@@ -132,8 +133,8 @@ def apply_patch_chain(original: Path, target: Path):
             prev = out
 
         got = sha256(prev)
-        if got != PATCHED_HASH:
-            die("patched asar hash mismatch: %s (expected %s). Nothing was installed." % (got, PATCHED_HASH))
+        if got != expected_hash:
+            die("patched asar hash mismatch: %s (expected %s). Nothing was installed." % (got, expected_hash))
 
         staging = target.with_name(target.name + ".multiroot-new")
         shutil.copy2(prev, staging)
@@ -301,20 +302,28 @@ def print_status(asar: Path, profile: Path):
     if not asar.is_file():
         die("app.asar not found: %s" % asar)
     current = sha256(asar)
-    if current == PATCHED_HASH:
-        state = "PATCHED v6"
-    elif current in PREVIOUS_PATCHED_HASHES:
-        state = "PATCHED (older beta; run install to upgrade to v6)"
-    elif current == ORIGINAL_HASH:
-        state = "ORIGINAL (0.3.0-rc.2)"
+    if current in ENTRY_BY_PATCHED:
+        state = "PATCHED v6 (%s)" % ENTRY_BY_PATCHED[current]["version"]
+    elif current in LEGACY_PATCHED_HASHES:
+        state = "PATCHED (legacy beta; run install to refresh)"
+    elif current in ENTRY_BY_ORIGINAL:
+        state = "ORIGINAL (%s)" % ENTRY_BY_ORIGINAL[current]["version"]
     else:
         state = "UNKNOWN / different DSH version"
     backup = asar.with_name(BACKUP_NAME)
+    if backup.is_file():
+        backup_hash = sha256(backup)
+        if backup_hash in ENTRY_BY_ORIGINAL:
+            backup_state = "%s (original %s)" % (backup, ENTRY_BY_ORIGINAL[backup_hash]["version"])
+        else:
+            backup_state = "%s (unexpected hash)" % backup
+    else:
+        backup_state = "not found"
     print("app.asar : %s" % asar)
     print("  sha256 : %s" % current)
     print("  state  : %s" % state)
-    print("  backup : %s" % (("%s (%s)" % (backup, "ok" if backup.is_file() and sha256(backup) == ORIGINAL_HASH else "unexpected"))
-                              if backup.is_file() else "not found"))
+    print("  backup : %s" % backup_state)
+    print("  supported: %s" % ", ".join(e["version"] for e in SUPPORTED))
     pkg = profile / "package.json"
     if pkg.is_file():
         manifest = json.loads(pkg.read_text(encoding="utf-8"))
@@ -329,33 +338,38 @@ def print_status(asar: Path, profile: Path):
 def do_install(args):
     asar, profile = resolve_paths(args)
     current = sha256(asar)
-    if current == PATCHED_HASH:
-        print("app.asar is already patched (v6).")
-    elif current == ORIGINAL_HASH or current in PREVIOUS_PATCHED_HASHES:
+    entry = ENTRY_BY_PATCHED.get(current)
+    if entry is not None:
+        print("app.asar is already patched (v6 for %s)." % entry["version"])
+    elif current in ENTRY_BY_ORIGINAL or current in LEGACY_PATCHED_HASHES:
         ensure_dsh_closed(args)
         backup = asar.with_name(BACKUP_NAME)
-        if current == ORIGINAL_HASH:
-            if backup.is_file():
-                if sha256(backup) != ORIGINAL_HASH:
-                    die("existing backup %s has an unexpected hash; refusing to overwrite" % backup)
-            else:
-                shutil.copy2(asar, backup)
-                print("Backup saved: %s" % backup)
+        if current in ENTRY_BY_ORIGINAL:
+            entry = ENTRY_BY_ORIGINAL[current]
+            if backup.is_file() and sha256(backup) != current:
+                print("Existing backup is for another DSH build; replacing it with the current original.")
+            shutil.copy2(asar, backup)
+            print("Backup saved: %s" % backup)
             patch_source = asar
         else:
-            print("app.asar is an older beta patch; rebuilding the current patch from the original backup ...")
-            if not backup.is_file() or sha256(backup) != ORIGINAL_HASH:
-                die("cannot upgrade the older patch: original backup %s is missing or unexpected. "
-                    "Restore DSH, then install again." % backup)
+            print("app.asar is a legacy beta patch; rebuilding the current patch from the original backup ...")
+            if not backup.is_file():
+                die("cannot rebuild: original backup %s is missing. Restore DSH, then install again." % backup)
+            source_hash = sha256(backup)
+            entry = ENTRY_BY_ORIGINAL.get(source_hash)
+            if entry is None:
+                die("cannot rebuild: backup hash %s is not a supported DSH original" % source_hash)
             patch_source = backup
-        print("Applying native multi-root patch (v1 .. v6) to your local app.asar ...")
-        apply_patch_chain(patch_source, asar)
-        print("app.asar patched.")
+        expected_hash = entry["patchedAsarSha256"].upper()
+        print("Applying native multi-root patch (v1 .. v6) for DSH %s ..." % entry["version"])
+        apply_patch_chain(patch_source, asar, expected_hash)
+        print("app.asar patched for %s." % entry["version"])
     else:
-        die("This DSH app.asar is not the supported 0.3.0-rc.2 original.\n"
+        versions = ", ".join(e["version"] for e in SUPPORTED)
+        die("This DSH app.asar is not a supported original.\n"
             "       sha256=%s\n"
-            "       supported original=%s\n"
-            "       No files were changed. This beta only supports DSH 0.3.0-rc.2." % (current, ORIGINAL_HASH))
+            "       supported: %s\n"
+            "       No files were changed. This beta supports DSH %s." % (current, versions, versions))
 
     if not args.skip_plugin:
         install_plugin(profile, asar, args.exe)
@@ -367,16 +381,22 @@ def do_install(args):
 def do_uninstall(args):
     asar, profile = resolve_paths(args)
     current = sha256(asar)
-    if current == PATCHED_HASH or current in PREVIOUS_PATCHED_HASHES:
+    if current in ENTRY_BY_PATCHED or current in LEGACY_PATCHED_HASHES:
         backup = asar.with_name(BACKUP_NAME)
-        if not backup.is_file() or sha256(backup) != ORIGINAL_HASH:
-            die("original backup is missing or has an unexpected hash; cannot restore app.asar. "
-                "Reinstall DSH or pass --backup <path>.")
+        if not backup.is_file():
+            die("original backup is missing; cannot restore app.asar. Reinstall DSH.")
+        backup_hash = sha256(backup)
+        if current in ENTRY_BY_PATCHED:
+            expected_original = ENTRY_BY_PATCHED[current]["originalAsarSha256"].upper()
+            if backup_hash != expected_original:
+                die("backup %s does not match this DSH version; refusing to restore it." % backup)
+        elif backup_hash not in ENTRY_BY_ORIGINAL:
+            die("original backup has an unexpected hash; cannot restore app.asar.")
         ensure_dsh_closed(args)
         shutil.copy2(backup, asar)
-        print("Restored original app.asar.")
-    elif current == ORIGINAL_HASH:
-        print("app.asar is already original.")
+        print("Restored original app.asar (%s)." % ENTRY_BY_ORIGINAL[backup_hash]["version"])
+    elif current in ENTRY_BY_ORIGINAL:
+        print("app.asar is already original (%s)." % ENTRY_BY_ORIGINAL[current]["version"])
     else:
         print("app.asar has an unknown hash (likely a different DSH version); leaving it untouched.")
 
