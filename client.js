@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
       zh: {
         title: '新建工作区',
         manageTitle: '管理工作区',
-        foldersLabel: '添加可读写文件夹',
+        foldersLabel: '添加同一工作区的项目文件夹（第一个为主项目）',
         addFolder: '点击添加文件夹',
         picking: '选择中…',
         folderName: '文件夹名称',
@@ -35,18 +35,21 @@ window.__ModuleLoader__.load({
         manageBack: '返回新建',
         manageSelect: '选择工作区',
         manageRoots: '工作区文件夹',
+        manageHint: '这些项目属于同一个工作区。文件树和搜索只显示当前激活的项目；模型能看到同组的全部项目。',
         manageSave: '保存修改',
         saving: '保存中…',
         manageNoWorkspaces: '当前没有可管理的工作区',
-        primaryTag: '主文件夹',
-        primaryRequired: '主文件夹不能移除',
+        primaryTag: '主项目',
+        primaryRequired: '主项目不能移除',
+        switchProject: '切换项目',
+        switchProjectTitle: '切换当前工作区的项目（文件树与搜索跟随切换）',
         saveTimeout: '保存超时：工作区文件夹没有更新',
         noRemoveCommand: '宿主未提供 /multiws-remove-root 命令',
       },
       en: {
         title: 'New workspace',
         manageTitle: 'Manage workspace',
-        foldersLabel: 'Add readable & writable folders',
+        foldersLabel: 'Add project folders of the same workspace (first is the primary project)',
         addFolder: 'Click to add a folder',
         picking: 'Picking…',
         folderName: 'Folder name',
@@ -70,11 +73,14 @@ window.__ModuleLoader__.load({
         manageBack: 'Back to create',
         manageSelect: 'Workspace',
         manageRoots: 'Workspace folders',
+        manageHint: 'These projects belong to one workspace. File tree and search show only the active project; the model sees all projects in the group.',
         manageSave: 'Save changes',
         saving: 'Saving…',
         manageNoWorkspaces: 'No workspace to manage',
         primaryTag: 'Primary',
-        primaryRequired: 'The primary folder cannot be removed',
+        primaryRequired: 'The primary project cannot be removed',
+        switchProject: 'Switch project',
+        switchProjectTitle: 'Switch the active project of this workspace (file tree and search follow it)',
         saveTimeout: 'Timed out saving workspace folders',
         noRemoveCommand: 'Host has no /multiws-remove-root command',
       },
@@ -96,6 +102,7 @@ window.__ModuleLoader__.load({
 .mw-close:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .mw-body{display:flex;flex-direction:column;min-width:0;flex:1;padding:0 24px;margin-top:8px;overflow-y:auto}
 .mw-label{display:block;margin:0 0 8px;color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}
+.mw-hint{margin:0 0 10px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
 .mw-add{box-sizing:border-box;display:flex;justify-content:center;align-items:center;gap:6px;width:100%;height:36px;padding:0 14px;border:.5px dashed var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:13px;line-height:20px;cursor:pointer}
 .mw-add:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .mw-add:disabled{opacity:.4;cursor:not-allowed}
@@ -128,6 +135,169 @@ window.__ModuleLoader__.load({
 .mw-tag{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;padding:0 6px}
 `;
 
+    const SWITCH_CSS = `
+.mw-switch{position:relative;display:inline-flex;align-items:center}
+.mw-switch-btn{box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;height:28px;max-width:186px;padding:0 5px 0 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.mw-switch-btn:hover:not(:disabled),.mw-switch-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.mw-switch-btn:focus-visible{outline:none;box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary)}
+.mw-switch-btn:disabled{opacity:.5;cursor:not-allowed}
+.mw-switch-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mw-switch-chevron{flex:none;width:12px;height:12px;color:var(--dsw-alias-label-tertiary)}
+.mw-switch-menu{position:absolute;top:calc(100% + 5px);right:0;z-index:40;min-width:210px;max-width:340px;padding:4px;display:flex;flex-direction:column;gap:1px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-elevation-prominent)}
+.mw-switch-item{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:30px;padding:5px 8px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer}
+.mw-switch-item:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.mw-switch-item:disabled{opacity:.5;cursor:not-allowed}
+.mw-switch-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mw-switch-check{flex:none;color:var(--dsw-alias-state-business-primary);font-size:12px;line-height:18px}
+`;
+
+    function pluginApiUrl() {
+      const logical = 'plugins/dsh-multi-workspace/api';
+      if (typeof document === 'undefined') return '/plugins/dsh-multi-workspace/api';
+      try {
+        const url = new URL(logical, document.baseURI);
+        return `${url.pathname}${url.search}`;
+      } catch {
+        return '/' + logical;
+      }
+    }
+
+    const normPath = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+    async function pluginApi(method, payload) {
+      const init = { method, credentials: 'same-origin', headers: {} };
+      if (payload !== undefined) {
+        init.headers['content-type'] = 'application/json';
+        init.body = JSON.stringify(payload);
+      }
+      let response;
+      try {
+        response = await fetch(pluginApiUrl(), init);
+      } catch (e) {
+        throw new Error('workspace API request failed: ' + String((e && e.message) || e));
+      }
+      let data;
+      try { data = await response.json(); } catch { data = undefined; }
+      if (!response.ok || !data || data.ok === false) {
+        throw new Error((data && data.error) || `workspace API failed (HTTP ${response.status})`);
+      }
+      return data;
+    }
+
+    function sessionDirectoryOf(snapshot, sessionId) {
+      const bySession = snapshot && snapshot.projectionsBySession ? snapshot.projectionsBySession[sessionId] : undefined;
+      const projected = bySession && bySession.values ? bySession.values.workingDirectory : undefined;
+      if (typeof projected === 'string') return projected;
+      const row = snapshot && snapshot.byId ? snapshot.byId[sessionId] : undefined;
+      const rowProjected = row && row.projectionValues ? row.projectionValues.workingDirectory : undefined;
+      if (typeof rowProjected === 'string') return rowProjected;
+      return row && row.cwd;
+    }
+
+    function ProjectSwitcher({ sessionId, useSessions, sessions, absolutePath, t }) {
+      const [groups, setGroups] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState('');
+      const [open, setOpen] = useState(false);
+      const rootRef = useRef(null);
+      const buttonRef = useRef(null);
+      const snapshot = useSessions((s) => s);
+      const cwd = sessionDirectoryOf(snapshot, sessionId) || absolutePath;
+      useEffect(() => {
+        let live = true;
+        const run = async () => {
+          try {
+            const data = await pluginApi('GET');
+            if (live) setGroups((data && data.groups) || {});
+          } catch {
+            if (live) setGroups({});
+          }
+        };
+        run();
+        const onChange = () => { run(); };
+        window.addEventListener('multiws:groups-changed', onChange);
+        return () => { live = false; window.removeEventListener('multiws:groups-changed', onChange); };
+      }, []);
+      useEffect(() => {
+        if (!open) return undefined;
+        const onDown = (event) => {
+          if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
+        };
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            setOpen(false);
+            if (buttonRef.current) buttonRef.current.focus();
+          }
+        };
+        document.addEventListener('mousedown', onDown, true);
+        document.addEventListener('keydown', onKey);
+        return () => {
+          document.removeEventListener('mousedown', onDown, true);
+          document.removeEventListener('keydown', onKey);
+        };
+      }, [open]);
+      let list = [];
+      if (groups) {
+        for (const group of Object.values(groups)) {
+          if (group && Array.isArray(group.projects) && group.projects.some((p) => normPath(p.path) === normPath(cwd))) {
+            list = group.projects;
+            break;
+          }
+        }
+      }
+      if (list.length < 2) return null;
+      const current = list.find((p) => normPath(p.path) === normPath(cwd));
+      if (!current) return null;
+      const choose = async (project) => {
+        setOpen(false);
+        if (busy) return;
+        if (normPath(project.path) === normPath(cwd)) return;
+        setBusy(true);
+        setError('');
+        try {
+          const live = sessions.binding(sessionId)?.session;
+          if (!live) throw new Error(t('noSession'));
+          const result = await live.command('/multiws-cd ' + project.path);
+          if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+          if (!result.value?.matched) throw new Error(t('noCommand'));
+        } catch (e) {
+          setError(String((e && e.message) || e));
+        } finally {
+          setBusy(false);
+        }
+      };
+      const currentName = current.name || (current.path.split(/[\\/]/).filter(Boolean).pop() || current.path);
+      return h(React.Fragment, null,
+        h('style', null, SWITCH_CSS),
+        h('div', { className: 'mw-switch', ref: rootRef },
+          h('button', {
+            className: 'mw-switch-btn', type: 'button', ref: buttonRef, disabled: busy,
+            'aria-haspopup': 'listbox', 'aria-expanded': open,
+            'aria-label': t('switchProject'), title: error || (t('switchProjectTitle') + ' — ' + current.path),
+            onClick: () => setOpen((value) => !value),
+          },
+            h('span', { className: 'mw-switch-label' }, currentName),
+            h('svg', { className: 'mw-switch-chevron', viewBox: '0 0 12 12', fill: 'none', 'aria-hidden': true },
+              h('path', { d: 'M2.5 4.5 6 8l3.5-3.5', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+          ),
+          open && h('div', { className: 'mw-switch-menu', role: 'listbox', 'aria-label': t('switchProject') },
+            list.map((project) => {
+              const name = project.name || (project.path.split(/[\\/]/).filter(Boolean).pop() || project.path);
+              const selected = normPath(project.path) === normPath(current.path);
+              return h('button', {
+                key: project.path, type: 'button', role: 'option', 'aria-selected': selected,
+                className: 'mw-switch-item', title: project.path, disabled: busy,
+                onClick: () => choose(project),
+              },
+                h('span', { className: 'mw-switch-item-name' }, name),
+                selected ? h('span', { className: 'mw-switch-check' }, '✓') : null
+              );
+            })
+          )
+        )
+      );
+    }
+
     function IconX() {
       return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true },
         h('path', { d: 'M4 4l8 8M12 4l-8 8', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' }));
@@ -145,7 +315,7 @@ window.__ModuleLoader__.load({
     // Props come from DirectoryFlowOwnerProps:
     //   { open, busy, onPicked(path), onCancel(), onError(message) }
     // plus standard hooks, including useSessions (to find the current session id).
-    function MultiFolderFlow({ open, busy, onPicked, onCancel, onError, useSessions, useWorkspaces, uiWorkspace, workspaces, sessions, t }) {
+    function MultiFolderFlow({ open, busy, onPicked, onCancel, onError, useWorkspaces, uiWorkspace, t }) {
       const [folders, setFolders] = useState([]);
       const [title, setTitle] = useState('');
       const [error, setError] = useState('');
@@ -154,19 +324,7 @@ window.__ModuleLoader__.load({
       const [manage, setManage] = useState(false);
       const [manageId, setManageId] = useState('');
       const [editRoots, setEditRoots] = useState([]);
-
-      const sessionList = useSessions((s) => s);
-      const sessionId = (() => {
-        let s = Object.values((sessionList && sessionList.byId) || {}).find(
-          (row) => (row.retainedBy && row.retainedBy.mainView) > 0
-        );
-        const seen = new Set();
-        while (s && (s.origin === 'subagent' || s.origin === 'side') && s.parentId && !seen.has(s.id)) {
-          seen.add(s.id);
-          s = sessionList.byId[s.parentId];
-        }
-        return s && s.id;
-      })();
+      const [groups, setGroups] = useState({});
 
       const workspaceSnapshot = useWorkspaces((s) => s);
       const snapshotRef = useRef(workspaceSnapshot);
@@ -193,7 +351,15 @@ window.__ModuleLoader__.load({
           setManage(false);
           setManageId('');
           setEditRoots([]);
+          return undefined;
         }
+        let cancelled = false;
+        pluginApi('GET').then((data) => {
+          if (!cancelled) setGroups((data && data.groups) || {});
+        }).catch((e) => {
+          if (!cancelled) setError(String((e && e.message) || e));
+        });
+        return () => { cancelled = true; };
       }, [open]);
 
       const addFolder = async () => {
@@ -216,14 +382,30 @@ window.__ModuleLoader__.load({
       const renameFolder = (i, name) =>
         setFolders((list) => list.map((item, idx) => (idx === i ? { ...item, name } : item)));
 
-      const beginManage = () => {
+      const projectsOf = (id, groupMap) => {
+        const items = (snapshotRef.current && snapshotRef.current.items) || [];
+        const ws = items.find((w) => w.workspaceId === id);
+        if (!ws) return [];
+        const stored = groupMap && groupMap[id] && Array.isArray(groupMap[id].projects) ? groupMap[id].projects : [];
+        const list = stored.length > 0 ? stored : [{ path: ws.path, name: '' }];
+        return list.map((p) => (typeof p === 'string' ? { path: p } : { path: p.path, name: p.name || '' }));
+      };
+      const loadGroups = async () => {
+        const data = await pluginApi('GET');
+        const next = (data && data.groups) || {};
+        setGroups(next);
+        return next;
+      };
+      const beginManage = async () => {
         setError('');
         setManage(true);
+        let map = groups;
+        try { map = await loadGroups(); } catch (e) { setError(String((e && e.message) || e)); }
         const items = (workspaceSnapshot && workspaceSnapshot.items) || [];
         if (items.length > 0) {
           const first = items[0];
           setManageId(first.workspaceId);
-          setEditRoots((Array.isArray(first.roots) ? first.roots : [first.path]).map((x) => ({ path: x })));
+          setEditRoots(projectsOf(first.workspaceId, map));
         } else {
           setManageId('');
           setEditRoots([]);
@@ -232,9 +414,7 @@ window.__ModuleLoader__.load({
       const backToCreate = () => { setManage(false); setError(''); };
       const selectManage = (id) => {
         setManageId(id);
-        const items = (snapshotRef.current && snapshotRef.current.items) || [];
-        const ws = items.find((w) => w.workspaceId === id);
-        setEditRoots(ws ? (Array.isArray(ws.roots) ? ws.roots : [ws.path]).map((x) => ({ path: x })) : []);
+        setEditRoots(projectsOf(id, groups));
       };
       const addEditRoot = async () => {
         setError('');
@@ -253,41 +433,22 @@ window.__ModuleLoader__.load({
       const removeEditRoot = (i) => setEditRoots((list) => list.filter((_, idx) => idx !== i));
       const saveManage = async () => {
         setError('');
-        if (!sessionId) { setError(t('noSession')); return; }
         const ws = ((snapshotRef.current && snapshotRef.current.items) || []).find((w) => w.workspaceId === manageId);
         if (!ws) { setError(t('manageNoWorkspaces')); return; }
-        const original = Array.isArray(ws.roots) ? ws.roots : [ws.path];
+        const originalGroup = groups[ws.workspaceId] && Array.isArray(groups[ws.workspaceId].projects) ? groups[ws.workspaceId].projects : [{ path: ws.path }];
+        const original = originalGroup.map((p) => (typeof p === 'string' ? p : p.path));
         const newPaths = editRoots.map((r) => r.path);
         if (!newPaths.some((p) => normPath(p) === normPath(ws.path))) { setError(t('primaryRequired')); return; }
-        const added = newPaths.filter((p) => !original.some((o) => normPath(o) === normPath(p)));
-        const removed = original.filter((o) => normPath(o) !== normPath(ws.path) && !newPaths.some((p) => normPath(p) === normPath(o)));
-        if (added.length === 0 && removed.length === 0) { setManage(false); return; }
+        if (original.map(normPath).sort().join('|') === newPaths.map(normPath).sort().join('|')) { setManage(false); return; }
         setCreating(true);
         try {
-          const live = sessions.binding(sessionId)?.session;
-          if (!live) throw new Error(t('noSession'));
-          if (added.length > 0) {
-            const payload = encodeURIComponent(JSON.stringify({ title: ws.title, roots: newPaths }));
-            const res = await live.command('/multiws ' + payload);
-            if (!res.ok) throw new Error(`${res.error.code}: ${res.error.message}`);
-            if (!res.value?.matched) throw new Error(t('noCommand'));
-          }
-          for (const root of removed) {
-            const payload = encodeURIComponent(JSON.stringify({ workspaceId: ws.workspaceId, root }));
-            const res = await live.command('/multiws-remove-root ' + payload);
-            if (!res.ok) throw new Error(`${res.error.code}: ${res.error.message}`);
-            if (!res.value?.matched) throw new Error(t('noRemoveCommand'));
-          }
-          const wanted = newPaths.map(normPath).sort().join('|');
-          let settled = false;
-          const deadline = Date.now() + 5000;
-          while (Date.now() < deadline) {
-            const cur = ((snapshotRef.current && snapshotRef.current.items) || []).find((w) => w.workspaceId === ws.workspaceId);
-            const curRoots = cur ? (Array.isArray(cur.roots) ? cur.roots : [cur.path]) : [];
-            if (cur && curRoots.map(normPath).sort().join('|') === wanted) { settled = true; break; }
-            await new Promise((resolve) => setTimeout(resolve, 100));
-          }
-          if (!settled) throw new Error(t('saveTimeout'));
+          const data = await pluginApi('POST', {
+            action: 'save',
+            workspaceId: ws.workspaceId,
+            projects: editRoots.map((r) => ({ path: r.path, name: r.name || '' })),
+          });
+          setGroups((prev) => Object.assign({}, prev, { [ws.workspaceId]: { projects: data.projects || [] } }));
+          window.dispatchEvent(new Event('multiws:groups-changed'));
           setManage(false);
           onCancel();
         } catch (e) {
@@ -301,37 +462,30 @@ window.__ModuleLoader__.load({
         setError('');
         if (!title.trim()) { setError(t('needName')); return; }
         if (folders.length === 0) { setError(t('needFolders')); return; }
-        if (!sessionId) { setError(t('noSession')); return; }
         const paths = folders.map((f) => f.path);
         const lower = paths.map((p) => p.toLowerCase());
         if (new Set(lower).size !== lower.length) { setError(t('duplicateFolder')); return; }
         setCreating(true);
         try {
-          const live = sessions.binding(sessionId)?.session;
-          if (!live) throw new Error(t('noSession'));
-          const payload = encodeURIComponent(JSON.stringify({ title: title.trim(), roots: paths }));
-          const result = await live.command('/multiws ' + payload);
-          if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
-          if (!result.value?.matched) throw new Error(t('noCommand'));
-          // The Host creates/updates the native multi-root workspace and the
-          // change reaches this page through the workspace follow stream.
-          // Wait for the new workspace to appear in the snapshot.
-          const wanted = paths[0].toLowerCase();
-          const samePath = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase();
+          const data = await pluginApi('POST', {
+            action: 'create',
+            title: title.trim(),
+            projects: folders.map((f) => ({ path: f.path, name: f.name || '' })),
+          });
+          window.dispatchEvent(new Event('multiws:groups-changed'));
+          // The Host created/resolved the official workspace; wait for it to
+          // appear in the workspace snapshot before handing it to the official flow.
+          const wanted = normPath(data.path || paths[0]);
           let matched;
           const deadline = Date.now() + 5000;
           while (Date.now() < deadline) {
             const snap = snapshotRef.current;
             const items = snap && snap.items ? snap.items : [];
-            matched = items.find((w) => samePath(w.path, wanted));
+            matched = items.find((w) => w.workspaceId === data.workspaceId || normPath(w.path) === wanted);
             if (matched) break;
             await new Promise((resolve) => setTimeout(resolve, 100));
           }
           if (!matched) throw new Error(t('createTimeout'));
-          const storedRoots = Array.isArray(matched.roots) ? matched.roots : [matched.path];
-          if (storedRoots.length < paths.length) throw new Error(t('rootsMissing'));
-          // Hand the primary root to the official flow, which registers
-          // (idempotently) and opens the workspace like a normal one.
           onPicked(matched.path);
         } catch (e) {
           setError(String((e && e.message) || e));
@@ -374,10 +528,12 @@ window.__ModuleLoader__.load({
                 onChange: (e) => selectManage(e.target.value),
               },
                 ((workspaceSnapshot && workspaceSnapshot.items) || []).map((w) =>
-                  h('option', { key: w.workspaceId, value: w.workspaceId }, `${w.title} · ${(Array.isArray(w.roots) ? w.roots : [w.path]).length}`)
+                  h('option', { key: w.workspaceId, value: w.workspaceId },
+                    `${w.title} · ${(groups[w.workspaceId] && Array.isArray(groups[w.workspaceId].projects) && groups[w.workspaceId].projects.length) || 1}`)
                 )
               ),
               h('label', { className: 'mw-label', style: { marginTop: 16 } }, t('manageRoots')),
+              h('p', { className: 'mw-hint' }, t('manageHint')),
               h('button', { className: 'mw-add', type: 'button', onClick: addEditRoot, disabled: picking || creating || busy },
                 h(IconPlus), h('span', null, picking ? t('picking') : t('addFolder'))
               ),
@@ -446,7 +602,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'uiWorkspace', 'workspaces', 'sessions', 'locale'],
+      inject: ['slots', 'uiWorkspace', 'sessions', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dict), 'multi-workspace: dictionaries');
         const t = ctx.locale.bind(NS);
@@ -460,11 +616,17 @@ window.__ModuleLoader__.load({
             (props) => h(MultiFolderFlow, {
               ...props,
               uiWorkspace: ctx.uiWorkspace,
-              workspaces: ctx.workspaces,
-              sessions: ctx.sessions,
               t,
             })
           )
+        );
+        ctx.slots.inject('sidebar.right.tab.files.actions', () =>
+          ctx.slots.register({
+            name: 'sidebar.right.tab.files.actions',
+            id: 'multiws-project-switch',
+            order: -10,
+            locale: NS,
+          }, (props) => h(ProjectSwitcher, { ...props, sessions: ctx.sessions, t }))
         );
       },
     };

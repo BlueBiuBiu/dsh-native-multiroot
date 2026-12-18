@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace project groups",
+    "description": "Group related projects of one workspace (for example frontend and backend). The model sees all projects; the file tree and search show the active project, and you can switch at any time. Pure plugin — no app.asar patch.",
+    "detail": "docs/DETAIL.md"
+  }
+}

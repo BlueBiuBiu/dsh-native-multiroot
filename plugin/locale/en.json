@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "Multi-folder Workspace",
-    "description": "Create one DSH workspace that contains several folders (e.g. frontend and backend) using a visual dialog.",
-    "detail": "docs/DETAIL.md"
-  }
-}

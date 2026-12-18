@@ -1,18 +1,18 @@
 {
   "name": "@local/dsh-multi-workspace",
-  "version": "1.0.0-beta.3",
+  "version": "2.0.0-beta.1",
   "type": "module",
-  "description": "Native multi-root workspaces for DeepSeek Harness: one workspace with several root folders plus a create/manage dialog. Requires the matching DSH 0.3.0-rc.2 app.asar patch (Windows beta).",
+  "description": "Workspace project groups for DeepSeek Harness: several related project folders (for example frontend and backend) share one workspace; the model sees all of them, the file tree and search show the active one, and the active project can be switched. Pure plugin — no app.asar patch.",
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
     "workspace",
-    "multi-root"
+    "projects"
   ],
   "license": "MIT",
   "engines": {
     "node": ">=22",
-    "dsh": "0.3.0-rc.2 || 0.3.0-rc.3"
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
   },
   "exports": {
     ".": "./index.js",
@@ -36,7 +36,6 @@
       "inject": [
         "slots",
         "uiWorkspace",
-        "workspaces",
         "sessions",
         "locale"
       ]

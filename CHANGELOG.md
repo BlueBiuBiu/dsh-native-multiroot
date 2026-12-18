@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.0-beta.1 — 2026-12-18
+
+### Changed — rewritten as a pure plugin
+
+- **No `app.asar` patch.** The plugin no longer modifies DSH core data, `workspaceFiles`, or sandbox policy code; it uses only official extension points (`workingDirectory.set`, `sandboxPolicy.registerWritableRoot`, `systemPrompt.context`, client slots and the Host webserver).
+- Workspace → project group: the workspace's official `path` is the primary project; related projects (frontend/backend/…) are stored in `$DSH_HOME/storages/multiroot-projects.json` instead of a patched `workspace.roots`.
+- The model context lists **all** projects of the group and the active one; the file tree and search show **only the active project**. `/multiws-cd` switches the active project by changing the session working directory.
+- A project switcher dropdown now appears in the files panel toolbar (`sidebar.right.tab.files.actions`) when the active workspace has a project group.
+- Legacy roots left in `workspace.json` by the abandoned 1.x patch are migrated automatically into project groups on first load (five groups were migrated in the author's install).
+- New `installer/install.py` + `install.ps1` / `install.cmd` for the pure plugin: copies the package to `<DSH_HOME>/plugins/dsh-native-multiroot`, updates the desktop profile dependency/bundles and node_modules link (no DSH CLI; desktop profile is Electron-managed).
+- `engines.dsh` relaxed to `>=0.3.0-rc.2 <0.4.0-0`; verified on DSH Desktop 0.3.0-rc.3 with the official `app.asar` (`CE00D0E1…`).
+
+### Removed
+
+- The 1.x `patcher/` scripts, version/hash tables and app.asar backup handling (still available in the 1.x tags, e.g. `v1.0.0-beta.3`).
+
 ## 1.0.0-beta.3 — 2026-12-17
 
 ### Added

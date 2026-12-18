@@ -2,18 +2,16 @@ param(
   [Parameter(Position = 0)]
   [ValidateSet('install', 'uninstall', 'status')]
   [string]$Action = 'install',
-  [string]$Asar,
+  [string]$Home,
   [Alias('Profile')]
-  [string]$ProfileDir,
-  [switch]$Force,
-  [switch]$SkipPlugin
+  [string]$ProfileDir
 )
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$apply = Join-Path $here 'patcher\apply.py'
-if (-not (Test-Path -LiteralPath $apply)) {
-  Write-Error "patcher\apply.py not found next to install.ps1"
+$script = Join-Path $here 'installer\install.py'
+if (-not (Test-Path -LiteralPath $script)) {
+  Write-Error "installer\install.py not found next to install.ps1"
   exit 1
 }
 
@@ -32,11 +30,9 @@ if (-not $python) {
   exit 2
 }
 
-$arguments = @($apply, $Action)
-if ($Asar) { $arguments += @('--asar', $Asar) }
-if ($ProfileDir) { $arguments += @('--profile', $ProfileDir) }
-if ($Force) { $arguments += '--force' }
-if ($SkipPlugin) { $arguments += '--skip-plugin' }
+$arguments = @($script, $Action)
+if ($Home) { $arguments += @('--home', $Home) }
+if ($ProfileDir) { $arguments += @('--profile-dir', $ProfileDir) }
 
 & $python @arguments
 exit $LASTEXITCODE
